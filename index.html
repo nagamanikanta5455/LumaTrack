@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aura AR - Cinematic Edition</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --bg-color: #010103;
+            --text-color: #f1f1f1;
+            --accent: #ffffff;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .video-container {
+            position: absolute;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .input_video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 0;
+            filter: brightness(0.55) contrast(1.2) saturate(1.1);
+        }
+
+        #bgCanvas,
+        #mainCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #bgCanvas {
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        #mainCanvas {
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        /* Dark, Cinematic, Borderless UI */
+        #hud {
+            position: absolute;
+            top: 40px;
+            left: 40px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 40px;
+            pointer-events: none;
+        }
+
+        .panel {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            color: rgba(255, 255, 255, 0.4);
+            min-width: 240px;
+            font-weight: 300;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 6px;
+        }
+
+        .stat span.val {
+            font-weight: 400;
+            color: var(--accent);
+            letter-spacing: 2px;
+            font-size: 0.85rem;
+            text-shadow: 0 0 15px rgba(255, 255, 255, 0.4);
+        }
+
+        /* Minimalist Navigation */
+        #themes {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            gap: 20px;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+            padding: 8px 16px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+        }
+
+        .theme-btn {
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.3);
+            padding: 8px 16px;
+            cursor: pointer;
+            transition: all 0.5s ease;
+            font-weight: 300;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            position: relative;
+        }
+
+        .theme-btn::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 0;
+            height: 1px;
+            background: #fff;
+            transition: all 0.4s ease;
+            transform: translateX(-50%);
+        }
+
+        .theme-btn:hover {
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .theme-btn.active {
+            color: #ffffff;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+        }
+
+        .theme-btn.active::after {
+            width: 100%;
+        }
+
+        /* Cinematic Start Overlay */
+        #startOverlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 2, 0.98);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(30px);
+            transition: opacity 1s ease;
+        }
+
+        .start-btn {
+            padding: 16px 48px;
+            font-size: 0.75rem;
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            font-weight: 300;
+            text-transform: uppercase;
+            letter-spacing: 8px;
+            transition: all 0.5s ease;
+        }
+
+        .start-btn:hover {
+            background: #ffffff;
+            color: #000000;
+            box-shadow: 0 0 40px rgba(255, 255, 255, 0.2);
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="startOverlay">
+        <h1
+            style="margin-bottom: 24px; font-weight: 200; letter-spacing: 24px; font-size: 1.2rem; color: #fff; margin-left: 24px;">
+            AURA</h1>
+        <p
+            style="margin-bottom: 60px; color: rgba(255,255,255,0.2); font-size: 0.65rem; letter-spacing: 4px; font-weight: 300;">
+            AUDIOVISUAL SYNTHESIS</p>
+        <button class="start-btn" id="startBtn">Engage</button>
+    </div>
+
+    <div class="video-container">
+        <video class="input_video" autoplay playsinline></video>
+        <canvas id="bgCanvas"></canvas>
+        <canvas id="mainCanvas"></canvas>
+    </div>
+
+    <div id="hud" class="hidden">
+        <div class="panel">
+            <div class="stat">Entities <span class="val" id="ui-hands">0</span></div>
+            <div class="stat">Engine FPS <span class="val" id="ui-fps">0</span></div>
+        </div>
+        <div class="panel">
+            <div class="stat">Gesture <span class="val" id="ui-gesture">Idle</span></div>
+            <div class="stat">Resonance <span class="val" id="ui-spread">0%</span></div>
+        </div>
+    </div>
+
+    <div id="themes" class="hidden">
+        <button class="theme-btn active" data-theme="Rainbow">Rainbow</button>
+        <button class="theme-btn" data-theme="Ocean">Ocean</button>
+        <button class="theme-btn" data-theme="Lava">Lava</button>
+        <button class="theme-btn" data-theme="Galaxy">Galaxy</button>
+    </div>
+
+    <script>
+        const videoElement = document.querySelector('.input_video');
+        const bgCanvas = document.getElementById('bgCanvas');
+        const mainCanvas = document.getElementById('mainCanvas');
+        const bgCtx = bgCanvas.getContext('2d');
+        const ctx = mainCanvas.getContext('2d');
+
+        let width = window.innerWidth, height = window.innerHeight;
+        let time = 0, lastTime = performance.now(), framesThisSecond = 0, lastFpsTime = performance.now();
+        let currentHands = [], handVelocities = 0;
+
+        let currentTheme = 'Rainbow';
+        const themes = {
+            'Rainbow': (t, index, total) => `hsl(${(t * 100 + index * (360 / total)) % 360}, 100%, 65%)`,
+            'Ocean': (t, index, total) => `hsl(${190 + (index * 15)}, 90%, 55%)`,
+            'Lava': (t, index, total) => `hsl(${(5 + (index * 8)) % 35}, 100%, ${50 + Math.sin(t) * 15}%)`,
+            'Galaxy': (t, index, total) => `hsl(${270 + Math.sin(t * 2 + index) * 30}, 80%, 65%)`
+        };
+
+        let particles = [], ripples = [];
+        const FINGER_TIPS = [4, 8, 12, 16, 20];
+        let matrixColumns = [], maxColumns = 0;
+        const fontSize = 16;
+
+        let audioCtx = null, envNodes = {};
+        const uiHands = document.getElementById('ui-hands'), uiFps = document.getElementById('ui-fps');
+        const uiGesture = document.getElementById('ui-gesture'), uiSpread = document.getElementById('ui-spread');
+
+        function resize() {
+            width = window.innerWidth; height = window.innerHeight;
+            bgCanvas.width = width; bgCanvas.height = height;
+            mainCanvas.width = width; mainCanvas.height = height;
+            maxColumns = Math.floor(width / fontSize);
+            matrixColumns = new Array(maxColumns).fill(1).map(() => Math.random() * height / fontSize);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+                currentTheme = e.target.getAttribute('data-theme');
+                document.documentElement.style.setProperty('--accent', themes[currentTheme](0, 1, 1));
+            });
+        });
+
+        document.getElementById('startBtn').addEventListener('click', () => {
+            document.getElementById('startOverlay').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('themes').classList.remove('hidden');
+            initAudio(); initMediaPipe(); requestAnimationFrame(renderLoop);
+        });
+
+        /** PROCEDURAL AUDIO ENGINE */
+        function createBrownNoise(ctx) {
+            const bufferSize = ctx.sampleRate * 2;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const output = buffer.getChannelData(0);
+            let lastOut = 0;
+            for (let i = 0; i < bufferSize; i++) {
+                let white = Math.random() * 2 - 1;
+                output[i] = (lastOut + (0.02 * white)) / 1.02;
+                lastOut = output[i];
+                output[i] *= 3.5;
+            }
+            return buffer;
+        }
+
+        function initAudio() {
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+                // Base Noise Generator for Ocean/Lava
+                const noiseBuffer = createBrownNoise(audioCtx);
+                envNodes.noise = audioCtx.createBufferSource();
+                envNodes.noise.buffer = noiseBuffer;
+                envNodes.noise.loop = true;
+
+                // Shared Noise Filter & Gain
+                envNodes.filter = audioCtx.createBiquadFilter();
+                envNodes.gain = audioCtx.createGain();
+                envNodes.gain.gain.value = 0;
+
+                envNodes.noise.connect(envNodes.filter);
+                envNodes.filter.connect(envNodes.gain);
+                envNodes.gain.connect(audioCtx.destination);
+                envNodes.noise.start();
+
+                // Harmonic Chords for Rainbow
+                envNodes.chords = [];
+                envNodes.chordGain = audioCtx.createGain();
+                envNodes.chordGain.gain.value = 0;
+                envNodes.chordGain.connect(audioCtx.destination);
+
+                [261.63, 329.63, 392.00, 523.25].forEach(freq => {
+                    let osc = audioCtx.createOscillator();
+                    osc.connect(envNodes.chordGain);
+                    osc.start();
+                    envNodes.chords.push(osc);
+                });
+
+                // GALAXY SPECIFIC: Massive Spatial Delay Network
+                envNodes.galaxyDelay = audioCtx.createDelay(3.0);
+                envNodes.galaxyDelay.delayTime.value = 0.8; // Huge echo
+                envNodes.galaxyFeedback = audioCtx.createGain();
+                envNodes.galaxyFeedback.gain.value = 0.7; // Long reverb tail
+
+                envNodes.galaxyDelay.connect(envNodes.galaxyFeedback);
+                envNodes.galaxyFeedback.connect(envNodes.galaxyDelay);
+                envNodes.galaxyDelay.connect(audioCtx.destination);
+
+                envNodes.galaxyFilter = audioCtx.createBiquadFilter();
+                envNodes.galaxyFilter.type = 'lowpass';
+                envNodes.galaxyFilter.frequency.value = 600; // Muffles the digital harshness
+                envNodes.galaxyFilter.connect(envNodes.galaxyDelay);
+                envNodes.galaxyFilter.connect(audioCtx.destination);
+
+                envNodes.galaxyGain = audioCtx.createGain();
+                envNodes.galaxyGain.gain.value = 0;
+                envNodes.galaxyGain.connect(envNodes.galaxyFilter);
+
+                envNodes.galaxyOscs = [];
+                // Deep drone, heavily detuned octaves for a shimmering pad (NOT a buzzing chord)
+                [110, 220, 329.6, 440.5].forEach(freq => {
+                    let osc = audioCtx.createOscillator();
+                    osc.type = (freq > 200) ? 'triangle' : 'sine';
+                    osc.frequency.value = freq;
+                    osc.connect(envNodes.galaxyGain);
+                    osc.start();
+                    envNodes.galaxyOscs.push(osc);
+                });
+
+            } catch (e) { console.error("Web Audio API failed", e); }
+        }
+
+        function triggerCrackle() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(50 + Math.random() * 300, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function triggerZap() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            const now = audioCtx.currentTime;
+
+            if (currentTheme === 'Ocean') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.4);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.4);
+            } else if (currentTheme === 'Lava') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(120, now);
+                osc.frequency.exponentialRampToValueAtTime(30, now + 0.3);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            } else if (currentTheme === 'Galaxy') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(400, now + 0.8);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.8);
+            } else { // Rainbow
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(200, now + 0.3);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            }
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(now + 0.8);
+        }
+
+        function updateHum(activeHands) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+
+            if (activeHands.length < 2) {
+                envNodes.gain.gain.setTargetAtTime(0, now, 0.4);
+                envNodes.chordGain.gain.setTargetAtTime(0, now, 0.4);
+                envNodes.galaxyGain.gain.setTargetAtTime(0, now, 0.4);
+                return;
+            }
+
+            const p1 = activeHands[0][8];
+            const p2 = activeHands[1][8];
+            const dist = Math.min(Math.hypot(p1.x - p2.x, p1.y - p2.y), 1);
+
+            if (currentTheme === 'Ocean') {
+                envNodes.chordGain.gain.setTargetAtTime(0, now, 0.2);
+                envNodes.galaxyGain.gain.setTargetAtTime(0, now, 0.2);
+
+                envNodes.filter.type = 'lowpass';
+                envNodes.filter.frequency.setTargetAtTime(80 + (1 - dist) * 400, now, 0.1);
+                envNodes.gain.gain.setTargetAtTime(0.2 + (1 - dist) * 0.4, now, 0.1);
+            }
+            else if (currentTheme === 'Lava') {
+                envNodes.chordGain.gain.setTargetAtTime(0, now, 0.2);
+                envNodes.galaxyGain.gain.setTargetAtTime(0, now, 0.2);
+
+                envNodes.filter.type = 'bandpass';
+                envNodes.filter.frequency.setTargetAtTime(150 + (1 - dist) * 300, now, 0.1);
+                envNodes.gain.gain.setTargetAtTime(0.15 + (1 - dist) * 0.3, now, 0.1);
+
+                if (dist < 0.4 && Math.random() > 0.8) triggerCrackle();
+            }
+            else if (currentTheme === 'Galaxy') {
+                envNodes.gain.gain.setTargetAtTime(0, now, 0.2);
+                envNodes.chordGain.gain.setTargetAtTime(0, now, 0.2);
+
+                // Slow swell for the ambient pad
+                envNodes.galaxyGain.gain.setTargetAtTime(0.1 + (1 - dist) * 0.15, now, 0.5);
+
+                // Filter opens up as hands get closer, creating brightness
+                envNodes.galaxyFilter.frequency.setTargetAtTime(400 + (1 - dist) * 800, now, 0.5);
+
+                // Space warps (echo changes speed) based on hands
+                envNodes.galaxyDelay.delayTime.setTargetAtTime(0.4 + (1 - dist) * 0.6, now, 0.5);
+
+                // Only slightly shift the highest overtone for shimmer, roots stay anchored
+                envNodes.galaxyOscs[3].frequency.setTargetAtTime(440.5 + (1 - dist) * 15, now, 0.5);
+            }
+            else { // Rainbow
+                envNodes.gain.gain.setTargetAtTime(0, now, 0.2);
+                envNodes.galaxyGain.gain.setTargetAtTime(0, now, 0.2);
+
+                envNodes.chordGain.gain.setTargetAtTime(0.08 + (1 - dist) * 0.15, now, 0.1);
+
+                envNodes.chords[0].type = 'sine';
+                envNodes.chords[1].type = 'sine';
+                envNodes.chords[2].type = 'sine';
+                envNodes.chords[3].type = 'sine';
+
+                envNodes.chords[0].frequency.setTargetAtTime(261.63 + (1 - dist) * 100, now, 0.1);
+                envNodes.chords[1].frequency.setTargetAtTime(329.63 + (1 - dist) * 100, now, 0.1);
+                envNodes.chords[2].frequency.setTargetAtTime(392.00 + (1 - dist) * 100, now, 0.1);
+                envNodes.chords[3].frequency.setTargetAtTime(523.25 + (1 - dist) * 100, now, 0.1);
+            }
+        }
+
+        /** MATH & STATE LOGIC */
+        function getDist(p1, p2) { return Math.hypot(p1.x - p2.x, p1.y - p2.y); }
+        function mapToCanvas(point) { return { x: point.x * width, y: point.y * height }; }
+
+        let lastPinchState = [false, false];
+
+        function detectGestures() {
+            if (!currentHands.length) return;
+            currentHands.forEach((hand, idx) => {
+                const thumb = hand[4], index = hand[8];
+                const dist = getDist(thumb, index);
+                const isPinching = dist < 0.05;
+
+                if (isPinching && !lastPinchState[idx]) {
+                    const midpoint = { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 };
+                    createShockwave(mapToCanvas(midpoint), themes[currentTheme](time, 1, 1));
+                    triggerZap();
+                    uiGesture.innerText = "PINCH";
+                }
+                lastPinchState[idx] = isPinching;
+            });
+
+            if (currentHands[0]) {
+                const spread = getDist(currentHands[0][8], currentHands[0][20]);
+                let spreadPct = Math.min(Math.round(spread * 300), 100);
+                uiSpread.innerText = spreadPct + '%';
+                if (!lastPinchState.includes(true)) {
+                    uiGesture.innerText = spreadPct > 50 ? "OPEN" : "FIST";
+                }
+            }
+        }
+
+        /** EFFECTS & PHYSICS */
+        function createParticles(pos, color, count = 3) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: pos.x, y: pos.y,
+                    vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
+                    life: 1.0, color: color, size: Math.random() * 3 + 1
+                });
+            }
+        }
+
+        function createShockwave(pos, color) {
+            ripples.push({
+                x: pos.x, y: pos.y, radius: 0,
+                maxRadius: 150 + Math.random() * 100, life: 1.0, color: color
+            });
+        }
+
+        function drawBackground() {
+            bgCtx.globalCompositeOperation = 'destination-out';
+            bgCtx.fillStyle = `rgba(0, 0, 0, ${0.15 + Math.min(handVelocities * 10, 0.5)})`;
+            bgCtx.fillRect(0, 0, width, height);
+            bgCtx.globalCompositeOperation = 'source-over';
+
+            bgCtx.fillStyle = themes[currentTheme](time, 1, 1);
+            bgCtx.font = fontSize + "px monospace";
+            let speedMult = 1 + (handVelocities * 100);
+
+            for (let i = 0; i < matrixColumns.length; i++) {
+                if (Math.random() > 0.95) {
+                    const char = String.fromCharCode(0x30A0 + Math.random() * 96);
+                    bgCtx.fillText(char, i * fontSize, matrixColumns[i] * fontSize);
+                }
+                matrixColumns[i] += Math.random() * speedMult;
+                if (matrixColumns[i] * fontSize > height && Math.random() > 0.9) matrixColumns[i] = 0;
+            }
+        }
+
+        function updatePhysics() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx; p.y += p.vy;
+                p.life -= 0.02; p.vy += 0.1;
+
+                if (p.life <= 0) { particles.splice(i, 1); }
+                else {
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color; ctx.globalAlpha = p.life; ctx.fill();
+                }
+            }
+
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                let r = ripples[i];
+                r.radius += (r.maxRadius - r.radius) * 0.1; r.life -= 0.03;
+
+                if (r.life <= 0) { ripples.splice(i, 1); }
+                else {
+                    ctx.beginPath(); ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+                    ctx.strokeStyle = r.color; ctx.lineWidth = 4 * r.life;
+                    ctx.globalAlpha = r.life; ctx.stroke();
+                }
+            }
+            ctx.globalAlpha = 1.0;
+        }
+
+        /** MAIN RENDER PIPELINE */
+        function renderLoop(timestamp) {
+            requestAnimationFrame(renderLoop);
+            let dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp; time += dt;
+
+            framesThisSecond++;
+            if (timestamp > lastFpsTime + 1000) {
+                uiFps.innerText = framesThisSecond;
+                framesThisSecond = 0; lastFpsTime = timestamp;
+            }
+
+            drawBackground();
+
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.globalCompositeOperation = 'screen';
+
+            updatePhysics();
+
+            if (currentHands.length > 0) {
+                currentHands.forEach((hand, handIndex) => {
+                    const glowColor = themes[currentTheme](time, handIndex, 2);
+
+                    drawConnectors(ctx, hand, HAND_CONNECTIONS, { color: glowColor, lineWidth: 2 });
+                    ctx.shadowBlur = 15; ctx.shadowColor = glowColor;
+
+                    FINGER_TIPS.forEach((tipIndex, idx) => {
+                        const pt = mapToCanvas(hand[tipIndex]);
+                        const tipCol = themes[currentTheme](time, idx, FINGER_TIPS.length);
+
+                        ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+                        ctx.fillStyle = '#fff'; ctx.fill();
+
+                        if (Math.random() > 0.6) createParticles(pt, tipCol, 1);
+                    });
+                    ctx.shadowBlur = 0;
+                });
+
+                if (currentHands.length >= 2) {
+                    const h1 = currentHands[0], h2 = currentHands[1];
+                    FINGER_TIPS.forEach((tipIndex, idx) => {
+                        const pt1 = mapToCanvas(h1[tipIndex]), pt2 = mapToCanvas(h2[tipIndex]);
+                        const dist = getDist(pt1, pt2);
+                        const col = themes[currentTheme](time, idx, FINGER_TIPS.length);
+
+                        if (dist < 150 && Math.random() > 0.5) {
+                            ctx.beginPath(); ctx.moveTo(pt1.x, pt1.y);
+                            const midX = (pt1.x + pt2.x) / 2 + (Math.random() - 0.5) * 50;
+                            const midY = (pt1.y + pt2.y) / 2 + (Math.random() - 0.5) * 50;
+                            ctx.lineTo(midX, midY); ctx.lineTo(pt2.x, pt2.y);
+                            ctx.strokeStyle = '#ffffff'; ctx.shadowBlur = 20;
+                            ctx.shadowColor = col; ctx.lineWidth = 3; ctx.stroke();
+                        }
+
+                        ctx.beginPath(); ctx.moveTo(pt1.x, pt1.y); ctx.lineTo(pt2.x, pt2.y);
+                        let grad = ctx.createLinearGradient(pt1.x, pt1.y, pt2.x, pt2.y);
+                        grad.addColorStop(0, themes[currentTheme](time, idx, 5));
+                        grad.addColorStop(0.5, themes[currentTheme](time, idx + 1, 5));
+                        grad.addColorStop(1, themes[currentTheme](time, idx + 2, 5));
+
+                        ctx.strokeStyle = grad; ctx.lineWidth = 4;
+                        ctx.shadowBlur = 10; ctx.shadowColor = col; ctx.stroke(); ctx.shadowBlur = 0;
+                    });
+
+                    if (h1 && h2) {
+                        let allTips = FINGER_TIPS.map(t => mapToCanvas(h1[t])).concat(FINGER_TIPS.map(t => mapToCanvas(h2[t])));
+                        ctx.save();
+                        let cx = allTips.reduce((sum, p) => sum + p.x, 0) / 10;
+                        let cy = allTips.reduce((sum, p) => sum + p.y, 0) / 10;
+
+                        ctx.translate(cx, cy); ctx.rotate(time * 0.5);
+
+                        ctx.beginPath();
+                        for (let i = 0; i < 10; i++) {
+                            const t1 = { x: allTips[i].x - cx, y: allTips[i].y - cy };
+                            const t2 = { x: allTips[(i + 3) % 10].x - cx, y: allTips[(i + 3) % 10].y - cy };
+                            ctx.moveTo(t1.x, t1.y); ctx.lineTo(t2.x, t2.y);
+                        }
+                        ctx.strokeStyle = `rgba(255, 255, 255, 0.15)`; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+                    }
+                }
+                detectGestures();
+            }
+            ctx.globalCompositeOperation = 'source-over';
+        }
+
+        /** MEDIAPIPE INITIALIZATION */
+        function initMediaPipe() {
+            const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+            hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+
+            hands.onResults((results) => {
+                if (!audioCtx) return;
+                uiHands.innerText = results.multiHandLandmarks ? results.multiHandLandmarks.length : 0;
+
+                if (currentHands.length > 0 && results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    let vSum = 0;
+                    const oldP = currentHands[0][8], newP = results.multiHandLandmarks[0][8];
+                    if (oldP && newP) { vSum += getDist(oldP, newP); handVelocities = vSum; }
+                } else { handVelocities = 0; }
+
+                currentHands = results.multiHandLandmarks || [];
+                updateHum(currentHands);
+            });
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({ image: videoElement }); },
+                width: 1280, height: 720, facingMode: 'user'
+            });
+
+            camera.start();
+        }
+    </script>
+</body>
+
+</html>
